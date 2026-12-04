@@ -26,7 +26,7 @@ RTS.newGame = function (opts) {
   RTS.G = G;
   if (RTS.initGrid) RTS.initGrid(G);
   const nodes = (RTS.TERR && RTS.TERR.nodes && RTS.TERR.nodes.length) ? RTS.TERR.nodes : RTS.NODES;
-  for (const n of nodes) addEnt(G, { kind: 'res', type: n.k, x: n.x, y: n.y, r: n.k === 'gold' ? 30 : 24, amt: RTS.NODE_AMT[n.k], owner: -1 });
+  nodes.forEach((n, i) => addEnt(G, { kind: 'res', type: n.k, x: n.x, y: n.y, r: n.k === 'gold' ? 30 : 24, amt: RTS.NODE_AMT[n.k], owner: -1, variant: i % 3 }));
   for (const p of G.players) {
     const kp = RTS.FACTIONS[p.fac].keepPos;
     const keep = spawnBuilding(G, p.id, 'keep', kp.x, kp.y, true);
@@ -412,9 +412,10 @@ RTS.step = function (G, dt) {
   }
   G.fx = G.fx.filter(f => f.t < f.d);
   // cleanup
-  if (G.ents.some(e => e.dead || (e.kind === 'res' && e.amt <= 0))) {
+  // Exhausted resource nodes stay in the world (empty rock / cold pit) so players can see they were mined out.
+  if (G.ents.some(e => e.dead)) {
     G.ents = G.ents.filter(e => {
-      const gone = e.dead || (e.kind === 'res' && e.amt <= 0);
+      const gone = e.dead;
       if (gone) {
         if (e.kind === 'bld' && RTS.stampBuilding) RTS.stampBuilding(G, e, false);
         G.byId.delete(e.id);

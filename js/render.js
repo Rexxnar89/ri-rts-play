@@ -3,38 +3,102 @@
 (function () {
 const RTS = window.RTS, U = RTS.UNITS, B = RTS.BUILDINGS;
 const IMG = RTS.IMG = {};
+RTS.NODE_STAGES = ['full', 'high', 'half', 'low', 'empty'];
+RTS.nodeStage = function (n) {
+  const max = RTS.NODE_AMT[n.type] || 1, f = n.amt / max;
+  if (n.amt <= 0 || f <= 0) return 'empty';
+  if (f >= 0.75) return 'full';
+  if (f >= 0.50) return 'high';
+  if (f >= 0.25) return 'half';
+  return 'low';
+};
+RTS.NODE_SCALE = { full: 1, high: 0.94, half: 0.84, low: 0.72, empty: 0.62 };
+
 RTS.loadImages = function (done) {
   const names = ['map_border', 'title_rad', 'title_inf'];
   for (const f of ['rad', 'inf']) { for (const b of Object.keys(B)) names.push(`bld_${f}_${b}`); }
   for (const t of Object.keys(U)) for (const f of ['rad', 'inf']) names.push(U[t].img[f]);
-  let left = names.length;
-  for (const n of names) { const im = new Image(); im.onload = im.onerror = () => { if (--left === 0) done(); }; im.src = `assets/${n}.jpg`; IMG[n] = im; }
+  const pngs = [];
+  for (const typ of ['gold', 'ember']) for (let v = 0; v < 3; v++) for (const st of RTS.NODE_STAGES) pngs.push(`nodes/${typ}_${v}_${st}`);
+  let left = names.length + pngs.length;
+  const tick = () => { if (--left === 0) done(); };
+  for (const n of names) { const im = new Image(); im.onload = im.onerror = tick; im.src = `assets/${n}.jpg`; IMG[n] = im; }
+  for (const n of pngs) { const im = new Image(); im.onload = im.onerror = tick; im.src = `assets/${n}.png`; IMG[n] = im; }
 };
 RTS.HUD_H = 176; RTS.TOP_H = 36;
 
 function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 RTS.rr = rr;
 
-function drawNode(ctx, n, t) {
-  const frac = n.amt / RTS.NODE_AMT[n.type];
-  if (n.type === 'gold') {
-    ctx.save(); ctx.translate(n.x, n.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(4, 10, n.r * 1.1, n.r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-    const rocks = [[-14, 4, 15], [10, 6, 13], [0, -8, 14], [-4, 10, 10], [16, -6, 9]];
-    for (const [x, y, r] of rocks) {
-      const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, 1, x, y, r);
-      g.addColorStop(0, '#fff1b0'); g.addColorStop(0.45, '#d6a83a'); g.addColorStop(1, '#6b4a14');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * (0.6 + 0.4 * frac), 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-  } else {
-    const pulse = 0.75 + 0.25 * Math.sin(t * 3 + n.id);
-    const g = ctx.createRadialGradient(n.x, n.y, 2, n.x, n.y, n.r * 2.2);
-    g.addColorStop(0, `rgba(255,236,190,${0.95 * pulse})`); g.addColorStop(0.35, `rgba(255,150,60,${0.55 * pulse})`); g.addColorStop(1, 'rgba(255,120,40,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 2.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#3b3530'; ctx.beginPath(); ctx.ellipse(n.x, n.y + 10, n.r * 0.9, n.r * 0.4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,220,160,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(n.x, n.y - 4, n.r * 0.45 * (0.5 + 0.5 * frac), 0, Math.PI * 2); ctx.stroke();
+function drawNode(ctx, n, t, V) {
+  const st = RTS.nodeStage(n), sc = RTS.NODE_SCALE[st], v = n.variant || 0;
+  const img = IMG[`nodes/${n.type}_${v}_${st}`];
+  const base = n.type === 'gold' ? 90 : 80;
+  const w = base * sc, h = w;
+  const z = (V && V.zoom) || 1;
+  const hover = V && Math.hypot((V.mouseW.x || 0) - n.x, (V.mouseW.y || 0) - n.y) < n.r + 14;
+  const sel = V && V.sel && V.sel.has(n.id);
+  ctx.save();
+  ctx.translate(n.x, n.y);
+  // soft excavated pit under the node — grows and darkens as it's mined, no UI-like ring
+  const dug = { full: 0.08, high: 0.36, half: 0.66, low: 0.88, empty: 1 }[st];
+  const rad = n.r * (1.55 + 0.7 * dug);
+  const pit = ctx.createRadialGradient(0, 8, 2, 1, 10, rad);
+  pit.addColorStop(0, `rgba(6, 4, 3, ${0.12 + 0.62 * dug})`);
+  pit.addColorStop(0.45, `rgba(16, 11, 8, ${0.10 + 0.38 * dug})`);
+  pit.addColorStop(1, 'rgba(16, 11, 8, 0)');
+  ctx.fillStyle = pit;
+  ctx.beginPath(); ctx.ellipse(1, 10, rad, rad * 0.58, 0, 0, Math.PI * 2); ctx.fill();
+  // ember under-glow (dims with stage, pulses)
+  if (n.type === 'ember' && st !== 'empty') {
+    const pulse = 0.58 + 0.42 * Math.sin(t * 2.6 + n.id * 0.7);
+    const gm = { full: 1, high: 0.75, half: 0.45, low: 0.18 }[st] * pulse;
+    const rad = n.r * 2.15 * sc;
+    const g = ctx.createRadialGradient(0, 2, 2, 0, 2, rad);
+    g.addColorStop(0, `rgba(255,196,110,${0.55 * gm})`);
+    g.addColorStop(0.45, `rgba(255,120,40,${0.28 * gm})`);
+    g.addColorStop(1, 'rgba(200,70,20,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 2, rad, 0, Math.PI * 2); ctx.fill();
   }
+  if (img && img.complete && img.naturalWidth) ctx.drawImage(img, -w / 2, -h * 0.62, w, h);
+  else { // fallback if a sprite failed to load
+    ctx.fillStyle = n.type === 'gold' ? '#c6963a' : '#c06020';
+    ctx.beginPath(); ctx.ellipse(0, 0, n.r * sc, n.r * 0.7 * sc, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // gold glint — a short spark that travels across the outcrop
+  if (n.type === 'gold' && st !== 'empty') {
+    const ph = (t * 0.85 + n.id * 1.3) % 3.2;
+    if (ph < 0.55) {
+      const k = ph / 0.55, a = (1 - Math.abs(k - 0.5) * 2) * { full: 0.7, high: 0.55, half: 0.4, low: 0.22 }[st];
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = 'rgba(255,230,160,0.95)';
+      const x = -14 * sc + k * 28 * sc, y = -8 * sc + Math.sin(k * 3) * 5 * sc;
+      ctx.rotate(-0.4); ctx.beginPath(); ctx.ellipse(x, y, 6 * sc, 1.8 * sc, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+  // hover / selected outline (constant screen width at every zoom)
+  if (hover || sel) {
+    ctx.strokeStyle = n.type === 'gold' ? 'rgba(232, 200, 114, 0.95)' : 'rgba(255, 168, 80, 0.95)';
+    ctx.lineWidth = (sel ? 3 : 2.2) / z;
+    ctx.beginPath(); ctx.ellipse(0, 2, n.r * 1.25 * sc, n.r * 0.82 * sc, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  // hover amount bar — fixed screen size so it's readable at any zoom
+  if (hover) {
+    const bw = 42 / z, bh = 5 / z, bx = -bw / 2, by = -n.r * sc - 14 / z;
+    const frac = Math.max(0, n.amt / (RTS.NODE_AMT[n.type] || 1));
+    ctx.fillStyle = 'rgba(10,8,6,0.85)'; ctx.fillRect(bx - 1 / z, by - 1 / z, bw + 2 / z, bh + 2 / z);
+    ctx.fillStyle = n.type === 'gold' ? '#c6963a' : '#d07028';
+    ctx.fillRect(bx, by, bw * frac, bh);
+    ctx.strokeStyle = 'rgba(240,220,170,0.8)'; ctx.lineWidth = 1 / z; ctx.strokeRect(bx, by, bw, bh);
+    ctx.font = `bold ${Math.max(10, 12 / z)}px system-ui, sans-serif`;
+    ctx.fillStyle = '#ffe9a8'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    const label = n.amt <= 0 ? 'Exhausted' : (st === 'full' ? 'Rich' : st === 'high' ? 'Steady' : st === 'half' ? 'Half gone' : 'Nearly gone');
+    ctx.fillText(label, 0, by - 2 / z);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  }
+  ctx.restore();
 }
 
 function drawBuilding(ctx, G, b, sel) {
@@ -138,7 +202,7 @@ RTS.render = function (ctx, G, V) {
   }
   const vis = e => e.x + 160 > cam.x && e.x - 160 < cam.x + vw && e.y + 160 > cam.y && e.y - 160 < cam.y + vh;
   if (V.showTerrain && RTS.TERR) drawTerrain(ctx, G, cam, vw, vh);
-  for (const e of G.ents) if (e.kind === 'res' && vis(e)) drawNode(ctx, e, G.t);
+  for (const e of G.ents) if (e.kind === 'res' && vis(e)) drawNode(ctx, e, G.t, V);
   for (const f of G.fx) if (f.k === 'hellfire' || f.k === 'beacon') drawFx(ctx, G, f);
   const sorted = G.ents.filter(e => e.kind !== 'res' && vis(e)).sort((a, b) => a.y - b.y);
   for (const e of sorted) { const sel = V.sel.has(e.id); if (e.kind === 'bld') drawBuilding(ctx, G, e, sel); else drawUnit(ctx, G, e, sel); }

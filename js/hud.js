@@ -147,14 +147,14 @@ RTS.drawHUD = function (ctx, G, V) {
   // tooltip
   const hb = V.buttons.find(b => V.mouse.x >= b.x && V.mouse.x <= b.x + b.w && V.mouse.y >= b.y && V.mouse.y <= b.y + b.h);
   if (hb && hb.tip) { ctx.font = '12px system-ui'; const lines = splitLines(ctx, hb.tip, 300); const th = lines.length * 16 + 10; const tx = Math.min(W - 320, V.mouse.x + 10), ty = V.mouse.y - th - 10; rr(ctx, tx, ty, 310, th, 6); ctx.fillStyle = 'rgba(10,8,6,0.95)'; ctx.fill(); ctx.strokeStyle = '#7a6440'; ctx.stroke(); ctx.fillStyle = '#f3e6c8'; lines.forEach((l, i) => ctx.fillText(l, tx + 8, ty + 14 + i * 16)); }
-  if (V.paused) { ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, hy); ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 34px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Paused — press P', W / 2, hy / 2); ctx.textAlign = 'left'; }
+  if (V.paused && !V.quietPause) { ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, hy); ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 34px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Paused — press P', W / 2, hy / 2); ctx.textAlign = 'left'; }
 };
 function onScreen(V, pt, W, H) { const z = V.zoom || 1; return pt.x > V.cam.x && pt.x < V.cam.x + W / z && pt.y > V.cam.y && pt.y < V.cam.y + (H - RTS.HUD_H) / z; }
 function splitLines(ctx, text, maxW) { const words = text.split(' '), lines = []; let l = ''; for (const w of words) { const t = l ? l + ' ' + w : w; if (ctx.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } if (l) lines.push(l); return lines; }
 function wrap(ctx, text, x, y, maxW, lh, maxLines) { splitLines(ctx, text, maxW).slice(0, maxLines).forEach((l, i) => ctx.fillText(l, x, y + i * lh)); }
 function drawSingle(ctx, G, e, px, py, pw, ph) {
   const p = G.players[e.owner] || null;
-  if (e.kind === 'res') { ctx.fillStyle = '#f3e6c8'; ctx.font = 'bold 16px Georgia'; ctx.fillText(e.type === 'gold' ? 'Gold vein' : 'Ember shrine', px + 14, py + 24); ctx.font = '13px system-ui'; ctx.fillStyle = '#ccc'; ctx.fillText(`${Math.floor(e.amt)} left. Right-click with workers to gather.`, px + 14, py + 46); return; }
+  if (e.kind === 'res') { ctx.fillStyle = '#f3e6c8'; ctx.font = 'bold 16px Georgia'; ctx.fillText(e.type === 'gold' ? 'Gold vein' : 'Ember shrine', px + 14, py + 24); ctx.font = '13px system-ui'; ctx.fillStyle = '#ccc'; ctx.fillText(e.amt <= 0 ? 'Exhausted — nothing left to gather.' : `${Math.floor(e.amt)} left. Right-click with workers to gather.`, px + 14, py + 46); return; }
   const isU = e.kind === 'unit', img = isU ? IMG[U[e.type].img[e.fac]] : IMG[`bld_${e.fac}_${e.type}`];
   const iw = isU ? 96 : 150, ih = isU ? 129 : 100;
   ctx.save(); rr(ctx, px + 10, py + 10, iw, Math.min(ih, ph - 20), 6); ctx.clip(); if (img && img.complete) ctx.drawImage(img, px + 10, py + 10, iw, ih); ctx.restore();
