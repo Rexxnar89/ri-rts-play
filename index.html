@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Radiant Infernal RTS — Slice 1 (local prototype)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="loading">Loading the border…</div>
+
+<div id="setup" style="display:flex">
+  <div class="panel">
+    <h1>Radiant Infernal <span>RTS · Slice 1</span></h1>
+    <p class="lede">Found your kingdom on the Dawnhold–Ashkeep border. Pick your side, raise your banner, choose two kingdom abilities, and destroy the enemy keep.</p>
+    <h2>1 · Choose your side</h2>
+    <div id="fac-cards" class="facs"></div>
+    <div class="cols">
+      <div>
+        <h2>2 · Name and banner</h2>
+        <label class="lbl">Kingdom name <input id="kname" maxlength="28"></label>
+        <div class="row"><span class="lbl">Field</span><div id="sw-field" class="sws"></div></div>
+        <div class="row"><span class="lbl">Division</span><div id="sw-div" class="chips"></div></div>
+        <div class="row"><span class="lbl">Division colour</span><div id="sw-field2" class="sws"></div></div>
+        <div class="row"><span class="lbl">Sigil</span><div id="sw-sigil" class="chips"></div></div>
+        <div class="row"><span class="lbl">Sigil colour</span><div id="sw-charge" class="sws"></div></div>
+        <button id="rand" class="chip">Random banner</button>
+      </div>
+      <div class="prev"><canvas id="bprev" width="200" height="230"></canvas><div id="units-list" class="units"></div></div>
+      <div>
+        <h2>3 · Kingdom abilities <em>(pick 2)</em></h2>
+        <div id="abilities"></div>
+        <h2>4 · Enemy difficulty</h2>
+        <div id="diff" class="chips"></div>
+        <button id="start">Found kingdom &amp; begin</button>
+        <p class="note">Local, offline prototype. Keyboard + mouse. Press F1 in game for controls.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="end" style="display:none">
+  <div class="panel small">
+    <h1 id="end-title">Victory</h1>
+    <p id="end-sub"></p>
+    <table id="end-stats"></table>
+    <div class="btns"><button id="rematch">Rematch</button><button id="again">New kingdom</button></div>
+  </div>
+</div>
+
+<div id="help" style="display:none">
+  <div class="panel small">
+    <h1>Controls</h1>
+    <table class="keys">
+      <tr><td>Left-click / drag</td><td>Select (Shift adds, double-click selects same type on screen)</td></tr>
+      <tr><td>Right-click</td><td>Move · attack enemy · gather (workers on gold/ember) · help build · set rally (buildings)</td></tr>
+      <tr><td>A then left-click</td><td>Attack-move</td></tr>
+      <tr><td>S</td><td>Stop</td></tr>
+      <tr><td>H · B · N · T</td><td>Worker builds: housing · barracks · sanctum · tower (Shift-click to place several)</td></tr>
+      <tr><td>W · F · R · G · X</td><td>Train worker (keep) · frontline (barracks) · ranged / flanker (sanctum) · cancel last</td></tr>
+      <tr><td>Q · E</td><td>Kingdom abilities</td></tr>
+      <tr><td>Arrows / screen edge / minimap</td><td>Move camera (right-click minimap to move units)</td></tr>
+      <tr><td>Space</td><td>Jump to your keep</td></tr>
+      <tr><td>.</td><td>Next idle worker</td></tr>
+      <tr><td>Ctrl+1–5 / 1–5</td><td>Set / recall control group (tap twice to jump)</td></tr>
+      <tr><td>P · Esc · F1</td><td>Pause · cancel mode · this help</td></tr>
+    </table>
+    <p>Gold pays for everything; ember (from glowing shrines) pays for the sanctum, towers and its units. Housing raises supply. Lose your keep and you lose.</p>
+    <div class="btns"><button id="help-close">Back to the war</button></div>
+  </div>
+</div>
+<button id="help-open" title="Controls (F1)">?</button>
+
+<script src="js/data.js"></script>
+<script src="js/banner.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/render.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
