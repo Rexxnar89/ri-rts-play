@@ -101,19 +101,43 @@ function drawFx(ctx, G, f) {
   ctx.restore();
 }
 
+function drawTerrain(ctx, G, cam, vw, vh) {
+  const t = RTS.TERR, c = t.cell, cols = t.cols, rows = t.rows;
+  const x0 = Math.max(0, cam.x / c | 0), y0 = Math.max(0, cam.y / c | 0);
+  const x1 = Math.min(cols - 1, (cam.x + vw) / c | 0), y1 = Math.min(rows - 1, (cam.y + vh) / c | 0);
+  const colours = RTS.COLOURS_TERR || {};
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+    const id = (G.tgrid || t.grid)[cy * cols + cx];
+    const name = t.types[id];
+    ctx.fillStyle = colours[name] || 'rgba(255,255,255,0.15)';
+    ctx.fillRect(cx * c, cy * c, c, c);
+    if (G.blocked && G.blocked[cy * cols + cx]) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(cx * c, cy * c, c, c); }
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 1;
+  if (vw / c < 80) {
+    ctx.beginPath();
+    for (let cx = x0; cx <= x1 + 1; cx++) { ctx.moveTo(cx * c, y0 * c); ctx.lineTo(cx * c, (y1 + 1) * c); }
+    for (let cy = y0; cy <= y1 + 1; cy++) { ctx.moveTo(x0 * c, cy * c); ctx.lineTo((x1 + 1) * c, cy * c); }
+    ctx.stroke();
+  }
+}
+
 RTS.render = function (ctx, G, V) {
   const W = ctx.canvas.width, H = ctx.canvas.height, cam = V.cam;
   const viewH = H - RTS.HUD_H;
   ctx.fillStyle = '#0d0b0a'; ctx.fillRect(0, 0, W, H);
+  const z = V.zoom || 1, vw = W / z, vh = viewH / z;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, W, viewH); ctx.clip();
+  ctx.scale(z, z);
   ctx.translate(-cam.x, -cam.y);
   const map = IMG.map_border, s = RTS.WORLD.scale;
   if (map.complete) {
-    const sx = Math.max(0, cam.x / s), sy = Math.max(0, cam.y / s), sw = Math.min(map.width - sx, W / s), sh = Math.min(map.height - sy, viewH / s);
+    const sx = Math.max(0, cam.x / s), sy = Math.max(0, cam.y / s), sw = Math.min(map.width - sx, vw / s + 2), sh = Math.min(map.height - sy, vh / s + 2);
     ctx.drawImage(map, sx, sy, sw, sh, sx * s, sy * s, sw * s, sh * s);
   }
-  const vis = e => e.x + 120 > cam.x && e.x - 120 < cam.x + W && e.y + 120 > cam.y && e.y - 120 < cam.y + viewH;
+  const vis = e => e.x + 160 > cam.x && e.x - 160 < cam.x + vw && e.y + 160 > cam.y && e.y - 160 < cam.y + vh;
+  if (V.showTerrain && RTS.TERR) drawTerrain(ctx, G, cam, vw, vh);
   for (const e of G.ents) if (e.kind === 'res' && vis(e)) drawNode(ctx, e, G.t);
   for (const f of G.fx) if (f.k === 'hellfire' || f.k === 'beacon') drawFx(ctx, G, f);
   const sorted = G.ents.filter(e => e.kind !== 'res' && vis(e)).sort((a, b) => a.y - b.y);
@@ -139,5 +163,13 @@ RTS.render = function (ctx, G, V) {
   // drag box
   if (V.drag && V.drag.active) { ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 1; ctx.fillStyle = 'rgba(125,255,138,0.08)'; const { x0, y0, x1, y1 } = V.drag; ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); }
   RTS.drawHUD(ctx, G, V);
+  if (V.showTerrain && RTS.TERR) {
+    const names = RTS.TERR.types, colours = RTS.COLOURS_TERR || {};
+    const x = 10, y = RTS.TOP_H + 10;
+    ctx.fillStyle = 'rgba(10,8,6,0.8)'; ctx.fillRect(x, y, 132, names.length * 16 + 28);
+    ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 11px system-ui'; ctx.fillText('Terrain (F4)', x + 8, y + 14);
+    ctx.font = '11px system-ui';
+    names.forEach((n, i) => { ctx.fillStyle = colours[n] || '#fff'; ctx.fillRect(x + 8, y + 22 + i * 16, 12, 12); ctx.fillStyle = '#f3e6c8'; ctx.fillText(n + (RTS.TERR.cost[i] === 0 ? '  (blocked)' : ''), x + 26, y + 32 + i * 16); });
+  }
 };
 })();

@@ -79,7 +79,7 @@ RTS.DIFFICULTY = {
   hard: { gather: 1.25, firstWave: 190, wave: 12, waveGrow: 4, maxWorkers: 15 },
 };
 
-// Resource nodes in world coords (map 2400 x 2664). Gold near each base + a contested middle.
+// Fallback nodes only; live games use RTS.TERR.nodes (biome-tethered, from tools/build_terrain.py).
 RTS.NODES = [
   { k: 'gold', x: 1010, y: 360 }, { k: 'gold', x: 1440, y: 330 }, { k: 'ember', x: 1480, y: 640 },
   { k: 'gold', x: 960, y: 2420 }, { k: 'gold', x: 1390, y: 2470 }, { k: 'ember', x: 900, y: 2160 },

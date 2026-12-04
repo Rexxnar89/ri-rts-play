@@ -54,8 +54,20 @@ RTS.drawHUD = function (ctx, G, V) {
   ctx.font = 'bold 14px system-ui, sans-serif';
   for (const [c, n, v] of res) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, 18, 6, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#eee'; ctx.fillText(n + '  ' + v, x + 12, 18); x += 140; }
   ctx.textAlign = 'right'; ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = '#d8ccb0';
-  ctx.fillText(`${fmtTime(G.t)}   ·   vs ${G.players[1].name} (${G.diffName})   ·   F1 help   ·   P pause`, W - 12, 18);
+  ctx.fillText(`${fmtTime(G.t)}   ·   vs ${G.players[1].name} (${G.diffName})   ·   F1 help   ·   P pause`, W - 118, 18);
   ctx.textAlign = 'left';
+  // zoom buttons
+  const z = V.zoom || 1;
+  const zb = (bx, label, tip, fn) => {
+    RTS.rr(ctx, bx, 6, 24, 24, 5); ctx.fillStyle = '#2e251d'; ctx.fill(); ctx.strokeStyle = '#6e5634'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText(label, bx + 12, 19); ctx.textAlign = 'left';
+    V.buttons.push({ x: bx, y: 6, w: 24, h: 24, tip, fn });
+  };
+  zb(W - 110, '−', 'Zoom out (− or mouse wheel)', () => V.zoomStep && V.zoomStep(-1));
+  RTS.rr(ctx, W - 84, 6, 46, 24, 5); ctx.fillStyle = '#2e251d'; ctx.fill(); ctx.strokeStyle = '#6e5634'; ctx.stroke();
+  ctx.fillStyle = '#f3e6c8'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(Math.round(z * 100) + '%', W - 61, 22); ctx.textAlign = 'left';
+  V.buttons.push({ x: W - 84, y: 6, w: 46, h: 24, tip: 'Click to reset zoom to 100%', fn: () => V.setZoom && V.setZoom(1) });
+  zb(W - 36, '+', 'Zoom in (+ or mouse wheel)', () => V.zoomStep && V.zoomStep(1));
 
   // ---- bottom panel
   const pg = ctx.createLinearGradient(0, hy, 0, H); pg.addColorStop(0, '#2a221c'); pg.addColorStop(1, '#15110e');
@@ -72,7 +84,9 @@ RTS.drawHUD = function (ctx, G, V) {
     const r = e.kind === 'bld' ? 3 : e.kind === 'res' ? 1.8 : 1.4;
     ctx.fillStyle = c; ctx.fillRect(mm.x + e.x * sx - r, mm.y + e.y * sy - r, r * 2, r * 2);
   }
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(mm.x + V.cam.x * sx, mm.y + V.cam.y * sy, W * sx, (H - RTS.HUD_H) * sy);
+  ctx.save(); ctx.beginPath(); ctx.rect(mm.x, mm.y, mm.w, mm.h); ctx.clip();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(mm.x + V.cam.x * sx, mm.y + V.cam.y * sy, (W / z) * sx, ((H - RTS.HUD_H) / z) * sy);
+  ctx.restore();
   const ua = p.underAttack; if (ua && G.t - ua.t < 3) { ctx.strokeStyle = `rgba(255,60,40,${1 - (G.t - ua.t) / 3})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(mm.x + ua.x * sx, mm.y + ua.y * sy, 6 + (G.t * 12 % 8), 0, Math.PI * 2); ctx.stroke(); }
 
   // command card area
@@ -135,7 +149,7 @@ RTS.drawHUD = function (ctx, G, V) {
   if (hb && hb.tip) { ctx.font = '12px system-ui'; const lines = splitLines(ctx, hb.tip, 300); const th = lines.length * 16 + 10; const tx = Math.min(W - 320, V.mouse.x + 10), ty = V.mouse.y - th - 10; rr(ctx, tx, ty, 310, th, 6); ctx.fillStyle = 'rgba(10,8,6,0.95)'; ctx.fill(); ctx.strokeStyle = '#7a6440'; ctx.stroke(); ctx.fillStyle = '#f3e6c8'; lines.forEach((l, i) => ctx.fillText(l, tx + 8, ty + 14 + i * 16)); }
   if (V.paused) { ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, hy); ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 34px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('Paused — press P', W / 2, hy / 2); ctx.textAlign = 'left'; }
 };
-function onScreen(V, pt, W, H) { return pt.x > V.cam.x && pt.x < V.cam.x + W && pt.y > V.cam.y && pt.y < V.cam.y + H - RTS.HUD_H; }
+function onScreen(V, pt, W, H) { const z = V.zoom || 1; return pt.x > V.cam.x && pt.x < V.cam.x + W / z && pt.y > V.cam.y && pt.y < V.cam.y + (H - RTS.HUD_H) / z; }
 function splitLines(ctx, text, maxW) { const words = text.split(' '), lines = []; let l = ''; for (const w of words) { const t = l ? l + ' ' + w : w; if (ctx.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } if (l) lines.push(l); return lines; }
 function wrap(ctx, text, x, y, maxW, lh, maxLines) { splitLines(ctx, text, maxW).slice(0, maxLines).forEach((l, i) => ctx.fillText(l, x, y + i * lh)); }
 function drawSingle(ctx, G, e, px, py, pw, ph) {

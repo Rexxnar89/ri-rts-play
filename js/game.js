@@ -24,15 +24,19 @@ RTS.newGame = function (opts) {
     ],
   };
   RTS.G = G;
-  for (const n of RTS.NODES) addEnt(G, { kind: 'res', type: n.k, x: n.x, y: n.y, r: n.k === 'gold' ? 30 : 24, amt: RTS.NODE_AMT[n.k], owner: -1 });
+  if (RTS.initGrid) RTS.initGrid(G);
+  const nodes = (RTS.TERR && RTS.TERR.nodes && RTS.TERR.nodes.length) ? RTS.TERR.nodes : RTS.NODES;
+  for (const n of nodes) addEnt(G, { kind: 'res', type: n.k, x: n.x, y: n.y, r: n.k === 'gold' ? 30 : 24, amt: RTS.NODE_AMT[n.k], owner: -1 });
   for (const p of G.players) {
     const kp = RTS.FACTIONS[p.fac].keepPos;
     const keep = spawnBuilding(G, p.id, 'keep', kp.x, kp.y, true);
     p.keepId = keep.id;
+    if (RTS.stampBuilding) RTS.stampBuilding(G, keep, true);
     const dir = p.fac === 'rad' ? 1 : -1;
     for (let i = 0; i < 5; i++) spawnUnit(G, p.id, 'worker', kp.x - 80 + i * 40, kp.y + dir * 95);
     spawnUnit(G, p.id, 'melee', kp.x + 120, kp.y + dir * 70);
   }
+  if (RTS.snapWalk) for (const e of G.ents) if (e.kind === 'unit') RTS.snapWalk(G, e);
   // starting workers gather
   for (const e of G.ents) if (e.kind === 'unit' && e.type === 'worker') {
     const n = nearestNode(G, e, 'gold'); if (n) e.order = { t: 'gather', id: n.id };
@@ -101,6 +105,7 @@ RTS.cancelTrain = function (G, bld) {
 RTS.placementOk = function (G, pid, type, x, y) {
   const d = B[type], W = RTS.WORLD;
   if (x < d.r + 20 || y < d.r + 20 || x > W.w - d.r - 20 || y > W.h - d.r - 20) return 'Out of bounds';
+  if (RTS.buildableArea && !RTS.buildableArea(G, x, y, d.r)) return 'Cannot build on this ground';
   for (const e of G.ents) {
     if (e.kind === 'bld' || e.kind === 'res') { if (dist(e, { x, y }) < e.r + d.r + 14) return 'Blocked'; }
   }
@@ -116,7 +121,8 @@ RTS.placeBuilding = function (G, pid, type, x, y, workers) {
   const bad = RTS.placementOk(G, pid, type, x, y); if (bad) return bad;
   p.gold -= d.cost.g; p.ember -= d.cost.e;
   const b = spawnBuilding(G, pid, type, x, y, false);
-  for (const w of workers) w.order = { t: 'build', id: b.id };
+  if (RTS.stampBuilding) RTS.stampBuilding(G, b, true);
+  for (const w of workers) { w.order = { t: 'build', id: b.id }; w.path = null; }
   return null;
 };
 
@@ -129,11 +135,14 @@ RTS.command = function (G, units, order, queue) {
     if (order.t === 'stop') { u.order = null; u.tgt = null; continue; }
     if ((order.t === 'gather' || order.t === 'build') && u.type !== 'worker') { const t = RTS.getE(G, order.id); u.order = { t: 'move', x: t.x, y: t.y }; continue; }
     const o = Object.assign({}, order);
-    if ((o.t === 'move' || o.t === 'amove') && n > 1) { // formation offsets
+    if ((o.t === 'move' || o.t === 'amove') && n > 1) { // formation offsets + group spreading
       const cx = (i % cols) - (cols - 1) / 2, cy = Math.floor(i / cols) - (cols - 1) / 2;
-      o.x += cx * 34; o.y += cy * 34;
+      o.x += cx * 36; o.y += cy * 36;
     }
-    u.order = o; u.tgt = o.t === 'attack' ? o.id : null; i++;
+    if ((o.t === 'move' || o.t === 'amove') && RTS.closestWalkable) {
+      const w = RTS.closestWalkable(G, o.x, o.y); o.x = w.x; o.y = w.y;
+    }
+    u.order = o; u.tgt = o.t === 'attack' ? o.id : null; u.path = null; u.pathI = 0; i++;
   }
 };
 
@@ -189,27 +198,57 @@ function acquire(G, u, range) {
 }
 
 function moveToward(G, u, tx, ty, stopD, dt) {
-  const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
-  if (d <= stopD) return true;
+  const dx0 = tx - u.x, dy0 = ty - u.y, d0 = Math.hypot(dx0, dy0);
+  if (d0 <= stopD) { u.path = null; return true; }
+  // If the target itself is blocked (a keep core, a gold on a cell edge), arriving at
+  // the nearest walkable cell is close enough to work / drop off / attack from range.
+  if (RTS.closestWalkable && !RTS.walkableAt(G, tx, ty)) {
+    const near = RTS.closestWalkable(G, tx, ty);
+    if (Math.hypot(u.x - near.x, u.y - near.y) <= 16) { u.path = null; return true; }
+  }
+  if (RTS.ensurePath) RTS.ensurePath(G, u, tx, ty);
+  let ax = tx, ay = ty;
+  if (u.path && u.path.length) {
+    if (u.pathI == null) u.pathI = 0;
+    while (u.pathI < u.path.length - 1 && Math.hypot(u.path[u.pathI].x - u.x, u.path[u.pathI].y - u.y) < 14) u.pathI++;
+    const wp = u.path[Math.min(u.pathI, u.path.length - 1)];
+    ax = wp.x; ay = wp.y;
+  }
+  const dx = ax - u.x, dy = ay - u.y, d = Math.hypot(dx, dy);
+  if (d < 0.5) {
+    if (u.path && u.pathI < u.path.length - 1) { u.pathI++; return false; }
+    if (d0 <= stopD + 2) { u.path = null; return true; }
+    return false;
+  }
   const p = G.players[u.owner];
   let spd = U[u.type].spd * (p.buffs.bloodlust > 0 ? 1.2 : 1);
+  const cost = (RTS.terrCost && RTS.terrCost(G, u.x, u.y)) || 1;
+  if (cost > 0) spd /= cost;
   let vx = dx / d, vy = dy / d;
-  // steer around buildings and resource nodes
+  // light steer around resource piles and buildings we are not walking into on purpose
   for (const e of G.ents) {
     if ((e.kind !== 'bld' && e.kind !== 'res') || e.dead) continue;
     const ex = u.x - e.x, ey = u.y - e.y, ed = Math.hypot(ex, ey), min = e.r + u.r + 6;
-    if (ed < min + 30 && ed > 0.01) {
+    if (ed < min + 24 && ed > 0.01) {
       const goal = Math.hypot(tx - e.x, ty - e.y);
-      if (goal < e.r + u.r + 2) continue; // target is this building
-      const push = (min + 30 - ed) / 30;
-      // tangent direction that agrees with heading
+      if (goal < e.r + u.r + 2) continue;
+      const push = (min + 24 - ed) / 24;
       let txn = -ey / ed, tyn = ex / ed; if (txn * vx + tyn * vy < 0) { txn = -txn; tyn = -tyn; }
-      vx += (ex / ed) * push * 1.2 + txn * push * 0.9; vy += (ey / ed) * push * 1.2 + tyn * push * 0.9;
+      vx += (ex / ed) * push * 0.8 + txn * push * 0.7; vy += (ey / ed) * push * 0.8 + tyn * push * 0.7;
     }
   }
   const m = Math.hypot(vx, vy) || 1;
-  const step = Math.min(spd * dt, d - stopD + 0.5);
-  u.x += vx / m * step; u.y += vy / m * step;
+  const step = Math.min(spd * dt, Math.max(d, d0) - stopD + 0.5);
+  const nx = u.x + vx / m * step, ny = u.y + vy / m * step;
+  const moved = RTS.tryMove ? RTS.tryMove(G, u, nx, ny) : (u.x = nx, u.y = ny, true);
+  if (!moved) { u.path = null; } // blocked mid-path; repath next tick
+  // stuck watchdog
+  if (!u._lx) { u._lx = u.x; u._ly = u.y; u._lt = 0; }
+  u._lt += dt;
+  if (u._lt > 0.8) {
+    if (Math.hypot(u.x - u._lx, u.y - u._ly) < 4) u.path = null;
+    u._lx = u.x; u._ly = u.y; u._lt = 0;
+  }
   return false;
 }
 
@@ -236,6 +275,9 @@ function separate(G) {
       if (d < min && d > 0.01) { u.x = e.x + dx / d * min; u.y = e.y + dy / d * min; }
     }
     u.x = Math.max(u.r, Math.min(RTS.WORLD.w - u.r, u.x)); u.y = Math.max(u.r, Math.min(RTS.WORLD.h - u.r, u.y));
+    if (RTS.tryMove && !RTS.walkableAt(G, u.x, u.y)) {
+      if (!RTS.tryMove(G, u, u.x, u.y)) RTS.snapWalk(G, u);
+    }
   }
 }
 
@@ -337,6 +379,7 @@ function bldStep(G, b, dt) {
       const type = b.queue.shift(); b.qt = 0;
       const ang = G.rnd() * Math.PI * 2;
       const u = spawnUnit(G, b.owner, type, b.x + Math.cos(ang) * (b.r + 18), b.y + Math.sin(ang) * (b.r + 18));
+      if (RTS.snapWalk) RTS.snapWalk(G, u);
       p.stats.trained++;
       if (b.rally) {
         const rt = b.rally.id ? RTS.getE(G, b.rally.id) : null;
@@ -351,6 +394,7 @@ function bldStep(G, b, dt) {
 RTS.step = function (G, dt) {
   if (G.over) return;
   G.t += dt;
+  if (G.pathBudget != null) G.pathBudget = 12;
   for (const p of G.players) {
     for (const k in p.cds) if (p.cds[k] > 0) p.cds[k] = Math.max(0, p.cds[k] - dt);
     for (const k in p.buffs) if (p.buffs[k] > 0) p.buffs[k] = Math.max(0, p.buffs[k] - dt);
@@ -369,7 +413,17 @@ RTS.step = function (G, dt) {
   G.fx = G.fx.filter(f => f.t < f.d);
   // cleanup
   if (G.ents.some(e => e.dead || (e.kind === 'res' && e.amt <= 0))) {
-    G.ents = G.ents.filter(e => { const gone = e.dead || (e.kind === 'res' && e.amt <= 0); if (gone) G.byId.delete(e.id); return !gone; });
+    G.ents = G.ents.filter(e => {
+      const gone = e.dead || (e.kind === 'res' && e.amt <= 0);
+      if (gone) {
+        if (e.kind === 'bld' && RTS.stampBuilding) RTS.stampBuilding(G, e, false);
+        G.byId.delete(e.id);
+      }
+      return !gone;
+    });
+  }
+  if (G.pathStats && RTS.walkableAt) {
+    for (const e of G.ents) if (e.kind === 'unit' && !e.dead && !RTS.walkableAt(G, e.x, e.y)) G.pathStats.blockedHits++;
   }
   // win / lose: lose your keep and you lose
   for (const p of G.players) if (!RTS.getE(G, p.keepId)) { G.over = { winner: 1 - p.id, loser: p.id, t: G.t }; break; }

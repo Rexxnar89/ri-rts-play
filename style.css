@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b0a; color: #f3e6c8; font-family: Georgia, 'Times New Roman', serif; }
-canvas#game { display: block; cursor: default; }
+canvas#game { display: block; cursor: default; touch-action: none; }
 #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #0d0b0a; }
 #setup, #end, #help { position: fixed; inset: 0; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(30,22,16,0.92), rgba(5,4,3,0.97)); overflow: auto; z-index: 5; }
 #help { background: rgba(5,4,3,0.85); }

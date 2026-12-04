@@ -5,21 +5,49 @@ const RTS = window.RTS, U = RTS.UNITS, B = RTS.BUILDINGS;
 const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const params = new URLSearchParams(location.search);
 let G = null;
+RTS.ZOOM_MIN = 0.5; RTS.ZOOM_MAX = 2.5;
 const V = RTS.V = {
-  cam: { x: 0, y: 0 }, sel: new Set(), mouse: { x: 0, y: 0, in: false }, mouseW: { x: 0, y: 0 }, drag: null, keys: {},
-  place: null, targeting: null, amove: false, pings: [], buttons: [], groups: {}, paused: false, speed: 1, msg: null, lastClick: 0,
+  cam: { x: 0, y: 0 }, zoom: 1, sel: new Set(), mouse: { x: 0, y: 0, in: false }, mouseW: { x: 0, y: 0 }, drag: null, keys: {},
+  place: null, targeting: null, amove: false, pings: [], buttons: [], groups: {}, paused: false, speed: 1, msg: null, lastClick: -1e9, showTerrain: false,
   say(t) { V.msg = { text: t, at: performance.now() }; },
 };
-function resize() { cv.width = window.innerWidth; cv.height = window.innerHeight; clampCam(); }
+function resize() { cv.width = window.innerWidth; cv.height = window.innerHeight; V.zoom = Math.max(minZoom(), Math.min(RTS.ZOOM_MAX, V.zoom || 1)); clampCam(); }
 window.addEventListener('resize', resize);
 function viewH() { return cv.height - RTS.HUD_H; }
-function clampCam() { V.cam.x = Math.max(0, Math.min(RTS.WORLD.w - cv.width, V.cam.x)); V.cam.y = Math.max(-RTS.TOP_H, Math.min(RTS.WORLD.h - viewH(), V.cam.y)); }
-function centerOn(x, y) { V.cam.x = x - cv.width / 2; V.cam.y = y - viewH() / 2; clampCam(); }
-const toWorld = (x, y) => ({ x: x + V.cam.x, y: y + V.cam.y });
+function minZoom() { return Math.max(RTS.ZOOM_MIN, cv.width / RTS.WORLD.w, viewH() / RTS.WORLD.h); }
+function viewW() { return cv.width / V.zoom; }
+function viewWH() { return viewH() / V.zoom; }
+function clampCam() {
+  const vw = viewW(), vh = viewWH(), minY = -RTS.TOP_H / V.zoom;
+  const maxX = RTS.WORLD.w - vw, maxY = RTS.WORLD.h - vh;
+  V.cam.x = maxX < 0 ? (RTS.WORLD.w - vw) / 2 : Math.max(0, Math.min(maxX, V.cam.x));
+  V.cam.y = maxY < minY ? (RTS.WORLD.h - vh) / 2 : Math.max(minY, Math.min(maxY, V.cam.y));
+}
+function centerOn(x, y) { V.cam.x = x - viewW() / 2; V.cam.y = y - viewWH() / 2; clampCam(); }
+const toWorld = (sx, sy) => ({ x: V.cam.x + sx / V.zoom, y: V.cam.y + sy / V.zoom });
+const toScreen = (wx, wy) => ({ x: (wx - V.cam.x) * V.zoom, y: (wy - V.cam.y) * V.zoom });
+function setZoom(next, sx, sy) {
+  if (sx == null || sy == null) { sx = cv.width / 2; sy = viewH() / 2; }
+  const z0 = V.zoom, z1 = Math.max(minZoom(), Math.min(RTS.ZOOM_MAX, next));
+  const w = toWorld(sx, sy);
+  V.zoom = z1;
+  V.cam.x = w.x - sx / z1; V.cam.y = w.y - sy / z1;
+  clampCam();
+  if (G) V.mouseW = toWorld(V.mouse.x, V.mouse.y);
+  return z0 !== V.zoom;
+}
+function zoomBy(factor, sx, sy) { return setZoom(V.zoom * factor, sx, sy); }
+V.setZoom = setZoom;
+V.zoomStep = zoomStep;
+function zoomStep(dir) {
+  const around = (V.mouse.in && inView(V.mouse.x, V.mouse.y)) ? V.mouse : { x: cv.width / 2, y: viewH() / 2 };
+  zoomBy(dir > 0 ? 1.15 : 1 / 1.15, around.x, around.y);
+}
 function inView(x, y) { return y > RTS.TOP_H && y < viewH(); }
 function entAt(w, filter) {
   let best = null, bd = 1e9;
-  for (const e of G.ents) { if (filter && !filter(e)) continue; const r = e.kind === 'bld' ? B[e.type].w / 2 : e.r + 6; const d = RTS.dist(e, w); if (d < r && d < bd) { bd = d; best = e; } }
+  const slop = 8 / V.zoom; // at least ~8 screen pixels of click forgiveness at any zoom
+  for (const e of G.ents) { if (filter && !filter(e)) continue; const r = (e.kind === 'bld' ? B[e.type].w / 2 : e.r) + slop; const d = RTS.dist(e, w); if (d < r && d < bd) { bd = d; best = e; } }
   return best;
 }
 const mySel = () => [...V.sel].map(id => RTS.getE(G, id)).filter(e => e && e.owner === 0);
@@ -62,7 +90,7 @@ function selectClick(sx, sy, shift, dbl) {
   const e = entAt(w, e => e.owner === 0) || entAt(w);
   if (!e) { if (!shift) V.sel.clear(); return; }
   if (dbl && e.owner === 0 && e.kind === 'unit') {
-    V.sel = new Set(G.ents.filter(o => o.owner === 0 && o.kind === 'unit' && o.type === e.type && o.x > V.cam.x && o.x < V.cam.x + cv.width && o.y > V.cam.y && o.y < V.cam.y + viewH()).map(o => o.id));
+    V.sel = new Set(G.ents.filter(o => o.owner === 0 && o.kind === 'unit' && o.type === e.type && o.x > V.cam.x && o.x < V.cam.x + viewW() && o.y > V.cam.y && o.y < V.cam.y + viewWH()).map(o => o.id));
     return;
   }
   if (shift && e.owner === 0) { V.sel.has(e.id) ? V.sel.delete(e.id) : V.sel.add(e.id); }
@@ -78,6 +106,33 @@ function inMinimap(x, y) { const m = V.mm; return m && x >= m.x && x <= m.x + m.
 function mmWorld(x, y) { const m = V.mm; return { x: (x - m.x) / m.w * RTS.WORLD.w, y: (y - m.y) / m.h * RTS.WORLD.h }; }
 
 cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => {
+  if (!G || el('setup').style.display !== 'none') return;
+  e.preventDefault();
+  const steps = Math.max(0.2, Math.min(3, Math.abs(e.deltaY) / 100));
+  const factor = Math.pow(1.12, -Math.sign(e.deltaY) * steps);
+  if (inView(e.offsetX, e.offsetY)) zoomBy(factor, e.offsetX, e.offsetY);
+  else zoomBy(factor, cv.width / 2, viewH() / 2);
+}, { passive: false });
+let pinch = null;
+function touchPt(t) { const r = cv.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; }
+cv.addEventListener('touchstart', e => {
+  if (e.touches.length === 2) {
+    e.preventDefault();
+    const a = touchPt(e.touches[0]), b = touchPt(e.touches[1]);
+    pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, zoom: V.zoom };
+  }
+}, { passive: false });
+cv.addEventListener('touchmove', e => {
+  if (e.touches.length === 2 && pinch && pinch.dist > 0) {
+    e.preventDefault();
+    const a = touchPt(e.touches[0]), b = touchPt(e.touches[1]);
+    const dist = Math.hypot(a.x - b.x, a.y - b.y), midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
+    setZoom(pinch.zoom * (dist / pinch.dist), midX, midY);
+  }
+}, { passive: false });
+cv.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
+cv.addEventListener('touchcancel', () => { pinch = null; });
 cv.addEventListener('mousemove', e => {
   V.mouse.x = e.offsetX; V.mouse.y = e.offsetY; V.mouse.in = true; if (G) V.mouseW = toWorld(e.offsetX, e.offsetY);
   if (V.drag) { V.drag.x1 = e.offsetX; V.drag.y1 = e.offsetY; if (Math.abs(V.drag.x1 - V.drag.x0) + Math.abs(V.drag.y1 - V.drag.y0) > 8) V.drag.active = true; }
@@ -125,7 +180,10 @@ window.addEventListener('keydown', e => {
   const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
   if (e.key === 'F1') { e.preventDefault(); toggleHelp(); return; }
   if (k === 'P' || e.key === 'F10') { V.paused = !V.paused; return; }
+  if (e.key === 'F4') { e.preventDefault(); V.showTerrain = !V.showTerrain; return; }
   if (e.key === 'Escape') { V.place = null; V.targeting = null; V.amove = false; return; }
+  if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || e.key === 'Add') { e.preventDefault(); zoomStep(1); return; }
+  if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract' || e.key === 'Subtract') { e.preventDefault(); zoomStep(-1); return; }
   if (k === ' ') { e.preventDefault(); const kp = RTS.getE(G, G.players[0].keepId); if (kp) centerOn(kp.x, kp.y); return; }
   if (k === 'Q') return V.useAbility(0);
   if (k === 'E') return V.useAbility(1);
@@ -178,7 +236,7 @@ function startGame() {
   if (S.abilities.length !== 2) { alert('Pick exactly 2 kingdom abilities.'); return; }
   G = RTS.newGame({ faction: S.faction, name: S.name.trim() || 'Nameless Kingdom', banner: S.banner, abilities: S.abilities.slice(), difficulty: S.difficulty, seed: (Math.random() * 1e9) | 0, autoplay: params.has('autoplay') });
   el('setup').style.display = 'none'; el('end').style.display = 'none';
-  V.sel.clear(); V.place = V.targeting = null; V.amove = false; V.paused = false; V.groups = {};
+  V.sel.clear(); V.place = V.targeting = null; V.amove = false; V.paused = false; V.groups = {}; V.zoom = Math.max(1, minZoom());
   const kp = RTS.getE(G, G.players[0].keepId); centerOn(kp.x, kp.y + (S.faction === 'rad' ? 80 : -80));
   V.say(`${G.players[0].name} is founded. Destroy the ${G.players[1].name}'s keep.`);
 }
@@ -204,7 +262,7 @@ function frame(now) {
     acc += dt * V.speed;
     while (acc >= STEP) { RTS.step(G, STEP); acc -= STEP; }
     // camera pan
-    const sp = 900 * dt; let dx = 0, dy = 0;
+    const sp = 900 * dt / V.zoom; let dx = 0, dy = 0;
     if (V.keys.ArrowLeft) dx -= sp; if (V.keys.ArrowRight) dx += sp; if (V.keys.ArrowUp) dy -= sp; if (V.keys.ArrowDown) dy += sp;
     if (V.mouse.in && !V.drag && !V.mmDrag) { if (V.mouse.x < 6) dx -= sp; if (V.mouse.x > cv.width - 6) dx += sp; if (V.mouse.y < 6) dy -= sp; if (V.mouse.y > cv.height - 6) dy += sp; }
     if (dx || dy) { V.cam.x += dx; V.cam.y += dy; clampCam(); }
@@ -221,7 +279,8 @@ function frame(now) {
 RTS.debug = {
   get G() { return G; }, V, startGame, S,
   advance(sec) { const n = Math.round(sec * 30); for (let i = 0; i < n && !G.over; i++) RTS.step(G, STEP); },
-  centerOn,
+  centerOn, toWorld, toScreen, setZoom, zoomBy, minZoom,
+  get zoom() { return V.zoom; },
 };
 
 resize();
